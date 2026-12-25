@@ -253,7 +253,7 @@ export default function Profile() {
           <h3 className="text-lg font-bold text-center py-5 border-b border-base-300">
             Posts
           </h3>
-          <PostSection authorId={profileUser.id} />
+          <PostSection authorId={profileUser.id} onDeleted={() => mutate()} />
         </div>
       </div>
     </div>

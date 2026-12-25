@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import Post from "../components/Post";
 import Comments from "../components/Comments";
 import { API_URL } from "../config";
+import { editPost, deletePost } from "../lib/postApi";
 
 export default function PostDetail() {
   const { id } = useParams();
@@ -35,6 +36,16 @@ export default function PostDetail() {
     if (!res.ok) throw new Error("Vote failed");
   };
 
+  const handleEdit = async (postId, content) => {
+    const updated = await editPost(postId, content);
+    setPost((prev) => ({ ...prev, ...updated }));
+  };
+
+  const handleDelete = async (postId) => {
+    await deletePost(postId);
+    navigate("/", { replace: true }); // the post is gone, so don't leave them on its page
+  };
+
   const handleCommentCountChange = (delta) => {
     setPost(
       (prev) => prev && { ...prev, commentCount: prev.commentCount + delta },
@@ -60,8 +71,7 @@ export default function PostDetail() {
         <h1 className="text-lg font-bold">Post</h1>
       </div>
 
-      <Post post={post} onVote={handleVote} />
-
+<Post post={post} onVote={handleVote} onEdit={handleEdit} onDelete={handleDelete} />
       <div className="px-5">
         <Comments postId={id} onCommentCountChange={handleCommentCountChange} />
       </div>

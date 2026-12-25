@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from "react";
+import { editPost, deletePost } from "../lib/postApi";
+
 import Post from "./Post";
 import { API_URL } from "../config";
 
@@ -15,6 +17,7 @@ export default function PostSection({
   feedType = "recent",
   authorId = null,
   liked = false,
+  onDeleted,
 }) {
   const [posts, setPosts] = useState([]);
   const [page, setPage] = useState(1);
@@ -112,10 +115,29 @@ export default function PostSection({
     }
   };
 
+  const handleEdit = async (postId, content) => {
+    const updated = await editPost(postId, content);
+    setPosts((prev) =>
+      prev.map((p) => (p.id === postId ? { ...p, ...updated } : p)),
+    );
+  };
+
+  const handleDelete = async (postId) => {
+    await deletePost(postId);
+    setPosts((prev) => prev.filter((p) => p.id !== postId));
+    onDeleted?.(postId);
+  };
+
   return (
     <div>
       {posts.map((post) => (
-        <Post key={post.id} post={post} onVote={handleVote} />
+        <Post
+          key={post.id}
+          post={post}
+          onVote={handleVote}
+          onEdit={handleEdit}
+          onDelete={handleDelete}
+        />
       ))}
 
       {isLoading && (

@@ -113,6 +113,7 @@ model Post {
   imageUrl  String? // URL only, or Cloudinary/Supabase upload URL
 
   authorId  String
+  editedAt  DateTime?
   author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())

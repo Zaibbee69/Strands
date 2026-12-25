@@ -1,4 +1,13 @@
 const prisma = require("../prisma/prismaClient");
+const cloudinary = require("../lib/cloudinary");
+
+// Extract the Cloudinary public_id from a delivery URL, but ONLY for images this
+// app uploaded through the post flow (strand/posts/...). Pasted external URLs and
+// seeded images (strand/seed/...) never match, so they're never touched.
+function getOwnedPublicId(url) {
+    const match = url?.match(/\/upload\/(?:v\d+\/)?(strand\/posts\/[^.]+)\.[a-z0-9]+$/i);
+    return match ? match[1] : null;
+}
 
 async function getPosts(req, res, next) {
     try {
@@ -56,6 +65,7 @@ async function getPosts(req, res, next) {
                 content: post.content,
                 imageUrl: post.imageUrl,
                 createdAt: post.createdAt,
+                editedAt: post.editedAt,
                 author: post.author,
                 score: likeCount - dislikeCount,
                 commentCount: post._count.comments,
@@ -101,6 +111,7 @@ async function createPost(req, res, next) {
                 imageUrl: post.imageUrl,
                 createdAt: post.createdAt,
                 author: post.author,
+                editedAt: post.editedAt,
                 score: 0,
                 commentCount: 0,
                 userVote: null,
@@ -138,6 +149,7 @@ async function getPost(req, res, next) {
             content: post.content,
             imageUrl: post.imageUrl,
             createdAt: post.createdAt,
+            editedAt: post.editedAt,
             author: post.author,
             score: likeCount - dislikeCount,
             commentCount: post._count.comments,
@@ -148,5 +160,78 @@ async function getPost(req, res, next) {
     }
 }
 
-module.exports = { getPosts, createPost, getPost };
+
+async function updatePost(req, res, next) {
+    try {
+        const { id } = req.params;
+        const { content } = req.body;
+
+        if (!content || !content.trim()) {
+            return res.status(400).json({ message: "Post content cannot be empty" });
+        }
+        if (content.length > 2000) {
+            return res.status(400).json({ message: "Post content is too long" });
+        }
+
+        const post = await prisma.post.findUnique({ where: { id } });
+        if (!post) {
+            return res.status(404).json({ message: "Post not found" });
+        }
+        if (post.authorId !== req.user.id) {
+            return res.status(403).json({ message: "You can only edit your own posts" });
+        }
+
+        const trimmed = content.trim();
+
+        // Nothing changed: don't stamp it as edited
+        if (trimmed === post.content) {
+            return res.status(200).json({
+                post: { id: post.id, content: post.content, editedAt: post.editedAt },
+            });
+        }
+
+        const updated = await prisma.post.update({
+            where: { id },
+            data: { content: trimmed, editedAt: new Date() },
+            select: { id: true, content: true, editedAt: true },
+        });
+
+        return res.status(200).json({ post: updated });
+    } catch (err) {
+        next(err);
+    }
+}
+
+async function deletePost(req, res, next) {
+    try {
+        const { id } = req.params;
+
+        const post = await prisma.post.findUnique({ where: { id } });
+        if (!post) {
+            return res.status(404).json({ message: "Post not found" });
+        }
+        if (post.authorId !== req.user.id) {
+            return res.status(403).json({ message: "You can only delete your own posts" });
+        }
+
+        // Comments, votes and notifications go with it via onDelete: Cascade
+        await prisma.post.delete({ where: { id } });
+
+        // Best-effort image cleanup: a Cloudinary hiccup must not fail the delete
+        const publicId = getOwnedPublicId(post.imageUrl);
+        if (publicId) {
+            try {
+                await cloudinary.uploader.destroy(publicId);
+            } catch (cloudErr) {
+                console.error("Cloudinary cleanup failed:", cloudErr);
+            }
+        }
+
+        return res.status(200).json({ message: "Post deleted" });
+    } catch (err) {
+        next(err);
+    }
+}
+
+module.exports = { getPosts, createPost, getPost, updatePost, deletePost };
 

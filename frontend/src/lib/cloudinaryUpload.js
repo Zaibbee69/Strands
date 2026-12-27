@@ -1,11 +1,12 @@
 import { API_URL } from "../config";
 
-export async function uploadImageToCloudinary(file) {
-    const sigRes = await fetch(`${API_URL}/uploads/signature`, {
+export async function uploadImageToCloudinary(file, type = "post") {
+    const sigRes = await fetch(`${API_URL}/uploads/signature?type=${type}`, {
         credentials: "include",
     });
     if (!sigRes.ok) throw new Error("Could not get upload signature");
-    const { signature, timestamp, apiKey, cloudName, folder } = await sigRes.json();
+    const { signature, timestamp, apiKey, cloudName, folder, transformation } =
+        await sigRes.json();
 
     const formData = new FormData();
     formData.append("file", file);
@@ -13,6 +14,7 @@ export async function uploadImageToCloudinary(file) {
     formData.append("timestamp", timestamp);
     formData.append("signature", signature);
     formData.append("folder", folder);
+    if (transformation) formData.append("transformation", transformation);
 
     const uploadRes = await fetch(
         `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,

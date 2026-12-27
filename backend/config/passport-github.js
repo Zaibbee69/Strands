@@ -1,4 +1,5 @@
 const GitHubStrategy = require("passport-github2").Strategy;
+const { gravatarUrl } = require("../lib/gravatar");
 const prisma = require("../prisma/prismaClient");
 
 module.exports = function (passport) {
@@ -18,13 +19,13 @@ module.exports = function (passport) {
 
                     if (!user) {
                         // Create a new user from GitHub profile data
+                        const username = profile.username || `gh_${profile.id}`;
                         user = await prisma.user.create({
                             data: {
-                                username: profile.username || `gh_${profile.id}`,
+                                username,
                                 githubId: profile.id,
-                                avatarUrl: profile.photos?.[0]?.value || null,
+                                avatarUrl: profile.photos?.[0]?.value || gravatarUrl(username),
                                 authProvider: "GITHUB",
-                                email: profile.emails?.[0]?.value || null,
                             },
                         });
                     }

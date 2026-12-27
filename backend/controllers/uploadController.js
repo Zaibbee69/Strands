@@ -1,14 +1,26 @@
 const cloudinary = require("../lib/cloudinary");
 
+const UPLOAD_TYPES = {
+    post: { folder: "strand/posts" },
+    avatar: {
+        folder: "strand/avatars",
+        transformation: "c_fill,g_auto,h_400,w_400",
+    },
+};
+
 function getUploadSignature(req, res, next) {
     try {
+        const type = req.query.type === "avatar" ? "avatar" : "post";
+        const { folder, transformation } = UPLOAD_TYPES[type];
         const timestamp = Math.round(Date.now() / 1000);
-        const folder = "strand/posts";
 
-        // Only params listed here are covered by the signature —
-        // the frontend must send these exact same values back to Cloudinary.
+        // Every param listed here is locked in by the signature, so the client
+        // must send these exact values back to Cloudinary.
+        const paramsToSign = { timestamp, folder };
+        if (transformation) paramsToSign.transformation = transformation;
+
         const signature = cloudinary.utils.api_sign_request(
-            { timestamp, folder },
+            paramsToSign,
             process.env.CLOUDINARY_API_SECRET
         );
 
@@ -16,6 +28,7 @@ function getUploadSignature(req, res, next) {
             signature,
             timestamp,
             folder,
+            transformation: transformation ?? null,
             apiKey: process.env.CLOUDINARY_API_KEY,
             cloudName: process.env.CLOUDINARY_CLOUD_NAME,
         });

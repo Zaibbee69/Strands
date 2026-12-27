@@ -1,4 +1,15 @@
 const prisma = require("../prisma/prismaClient");
+const { gravatarUrl } = require("../lib/gravatar");
+const { destroyOwnedImage } = require("../lib/cloudinaryAssets");
+
+function isValidHttpsUrl(value) {
+    try {
+        return new URL(value).protocol === "https:";
+    } catch {
+        return false;
+    }
+}
+
 
 async function getUser(req, res, next) {
     try {
@@ -46,30 +57,47 @@ async function getUser(req, res, next) {
 async function updateUser(req, res, next) {
     try {
         const targetUserId = req.params.id;
-        const authenticatedUserId = req.user.id;
 
-        if (targetUserId !== authenticatedUserId) {
+        if (targetUserId !== req.user.id) {
             return res.status(403).json({
-                message: "Unauthorized. You can only edit your own profile."
+                message: "Unauthorized. You can only edit your own profile.",
             });
         }
 
         const { bio, avatarUrl } = req.body;
+        const data = {};
+
+        if (bio !== undefined) data.bio = bio;
+
+        if (avatarUrl !== undefined) {
+            if (!avatarUrl) {
+                // "Remove photo" falls back to the generated default
+                data.avatarUrl = gravatarUrl(req.user.username);
+            } else if (typeof avatarUrl === "string" && isValidHttpsUrl(avatarUrl)) {
+                data.avatarUrl = avatarUrl;
+            } else {
+                return res.status(400).json({ message: "avatarUrl must be a valid https URL" });
+            }
+        }
+
+        const previousAvatarUrl = req.user.avatarUrl;
 
         const updatedUser = await prisma.user.update({
             where: { id: targetUserId },
-            data: { bio, avatarUrl },
-            select: { id: true, bio: true, avatarUrl: true }
+            data,
+            select: { id: true, bio: true, avatarUrl: true },
         });
+
+        // Clean up the old uploaded avatar once the new one is saved
+        if (data.avatarUrl && data.avatarUrl !== previousAvatarUrl) {
+            await destroyOwnedImage(previousAvatarUrl, "strand/avatars");
+        }
 
         return res.status(200).json({
             message: "Profile updated successfully",
-            user: updatedUser
+            user: updatedUser,
         });
     } catch (err) {
-        if (err.code === "P2002") {
-            return res.status(409).json({ message: "Username already taken" });
-        }
         if (err.code === "P2025") {
             return res.status(404).json({ message: "User not found" });
         }

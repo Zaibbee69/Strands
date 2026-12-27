@@ -3,19 +3,34 @@ const bcrypt = require("bcryptjs");
 const passport = require("passport");
 const prisma = require("../prisma/prismaClient");
 const { generateGuestProfile } = require("../middlewares/generateGuestProfile");
+const { gravatarUrl } = require("../lib/gravatar");
 
+function publicUser(user) {
+    if (!user) return null;
+    return {
+        id: user.id,
+        username: user.username,
+        avatarUrl: user.avatarUrl,
+        isGuest: user.isGuest,
+    };
+}
 async function signup(req, res, next) {
     try {
         const { username, password } = req.body;
         const passwordHash = await bcrypt.hash(password, 10);
 
         const user = await prisma.user.create({
-            data: { username, passwordHash, authProvider: "LOCAL" }
+            data: {
+                username,
+                passwordHash,
+                authProvider: "LOCAL",
+                avatarUrl: gravatarUrl(username),
+            },
         });
 
         req.login(user, (err) => {
             if (err) return next(err);
-            return res.status(201).json({ message: "Registration successful", user: { id: user.id, username: user.username } });
+            return res.status(201).json({ message: "...", user: publicUser(user) });
         });
     } catch (err) {
         next(err);
@@ -30,7 +45,7 @@ function localLogin(req, res, next) {
         }
         req.login(user, (loginErr) => {
             if (loginErr) return next(loginErr);
-            return res.status(200).json({ message: "Login successful", user: { id: user.id, username: user.username } });
+            return res.status(201).json({ message: "...", user: publicUser(user) });
         });
     })(req, res, next);
 }
@@ -55,15 +70,15 @@ function githubCallback(req, res, next) {
 }
 
 async function guestLogin(req, res, next) {
-    const { username, bio } = generateGuestProfile();
+    const username = `guest_${Date.now()}`;
 
     try {
-        let guest = await prisma.user.create({
+        const guest = await prisma.user.create({
             data: {
-                username: username,
-                bio: bio,
+                username,
                 isGuest: true,
                 authProvider: "GUEST",
+                avatarUrl: gravatarUrl(username),
             },
         });
 
@@ -84,14 +99,7 @@ async function guestLogin(req, res, next) {
 
         req.login(guest, (err) => {
             if (err) return next(err);
-            return res.status(201).json({
-                message: "Guest session started",
-                user: {
-                    id: guest.id,
-                    username: guest.username,
-                    avatarUrl: guest.avatarUrl
-                }
-            });
+            return res.status(201).json({ message: "...", user: publicUser(user) });
         });
     } catch (err) {
         next(err);
@@ -111,7 +119,7 @@ async function logout(req, res, next) {
 
 function getStatus(req, res) {
     if (req.isAuthenticated && req.isAuthenticated()) {
-        return res.status(200).json({ user: req.user });
+        return res.status(200).json({ user: publicUser(req.user) });
     }
     return res.status(200).json({ user: null });
 }

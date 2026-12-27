@@ -1,14 +1,21 @@
-import { useState } from "react";
-import { useParams, useNavigate } from "react-router";
+import { useRef, useState } from "react";
+import { useParams, useNavigate, Link } from "react-router";
 import useSWR from "swr";
 import useSWRMutation from "swr/mutation";
-import { ArrowLeft, Pencil, Check, X } from "lucide-react";
+import {
+  ArrowLeft,
+  Pencil,
+  Check,
+  X,
+  ImagePlus,
+  Trash2,
+  MessageSquare,
+} from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import PostSection from "../components/PostSection";
-import { API_URL } from "../config";
-import { Link } from "react-router";
 import FollowButton from "../components/FollowButton";
-import { MessageSquare } from "lucide-react";
+import { uploadImageToCloudinary } from "../lib/cloudinaryUpload";
+import { API_URL } from "../config";
 
 const fetcher = (url) =>
   fetch(url, { credentials: "include" }).then((res) => res.json());
@@ -28,7 +35,7 @@ const updateProfile = async (url, { arg }) => {
 export default function Profile() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user: currentUser } = useAuth();
+  const { user: currentUser, setUser } = useAuth();
 
   const {
     data: profileUser,
@@ -43,9 +50,10 @@ export default function Profile() {
   );
 
   const [editingBio, setEditingBio] = useState(false);
-  const [editingAvatar, setEditingAvatar] = useState(false);
   const [bioDraft, setBioDraft] = useState("");
-  const [avatarDraft, setAvatarDraft] = useState("");
+  const fileInputRef = useRef(null);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [avatarError, setAvatarError] = useState(null);
 
   if (isLoading)
     return <span className="loading loading-spinner loading-lg m-6"></span>;
@@ -53,24 +61,73 @@ export default function Profile() {
 
   const isOwnProfile = currentUser?.id === profileUser.id;
 
+  // "Remove photo" is only offered when there's a real photo to remove,
+  // not the generated default
+  const hasCustomAvatar =
+    profileUser.avatarUrl && !profileUser.avatarUrl.includes("gravatar.com");
+
+  /* ---------------- Bio ---------------- */
+
   const startEditBio = () => {
     setBioDraft(profileUser.bio || "");
     setEditingBio(true);
   };
 
-  const startEditAvatar = () => {
-    setAvatarDraft(profileUser.avatarUrl || "");
-    setEditingAvatar(true);
-  };
-
-  const saveField = async (field, value) => {
+  const saveBio = async () => {
     try {
-      const updated = await trigger({ [field]: value });
+      const updated = await trigger({ bio: bioDraft });
       mutate({ ...profileUser, ...updated }, false);
       setEditingBio(false);
-      setEditingAvatar(false);
     } catch (err) {
       console.error(err);
+    }
+  };
+
+  /* ---------------- Avatar ---------------- */
+
+  const applyAvatar = async (url) => {
+    const updated = await trigger({ avatarUrl: url });
+    mutate({ ...profileUser, ...updated }, false);
+    // keep AuthContext in sync so Settings etc. show the new photo
+    setUser((prev) => prev && { ...prev, avatarUrl: updated.avatarUrl });
+  };
+
+  const handleAvatarSelect = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // lets the same file be picked again later
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      setAvatarError("Please choose an image file.");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setAvatarError("Image must be under 5MB.");
+      return;
+    }
+
+    setAvatarError(null);
+    setIsUploadingAvatar(true);
+    try {
+      const url = await uploadImageToCloudinary(file, "avatar");
+      await applyAvatar(url);
+    } catch (err) {
+      setAvatarError(err.message);
+    } finally {
+      setIsUploadingAvatar(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    document.activeElement?.blur(); // closes the dropdown
+    setAvatarError(null);
+    setIsUploadingAvatar(true);
+    try {
+      await applyAvatar(null); // server resets to the generated default
+    } catch (err) {
+      setAvatarError(err.message);
+    } finally {
+      setIsUploadingAvatar(false);
     }
   };
 
@@ -90,27 +147,80 @@ export default function Profile() {
       <div className="p-6">
         <div className="flex flex-col sm:flex-row gap-8 items-start">
           {/* Avatar */}
-          <div className="relative shrink-0">
-            <div className="avatar avatar-placeholder">
-              <div className="bg-neutral text-neutral-content rounded-full w-28 ring ring-primary ring-offset-4 ring-offset-base-100">
-                {profileUser.avatarUrl ? (
-                  <img src={profileUser.avatarUrl} alt={profileUser.username} />
-                ) : (
-                  <span className="text-3xl font-bold">
-                    {profileUser.username[0].toUpperCase()}
-                  </span>
-                )}
+          <div className="shrink-0">
+            <div className="relative">
+              <div className="avatar avatar-placeholder">
+                <div className="bg-neutral text-neutral-content rounded-full w-28 ring ring-primary ring-offset-4 ring-offset-base-100">
+                  {profileUser.avatarUrl ? (
+                    <img
+                      src={profileUser.avatarUrl}
+                      alt={profileUser.username}
+                    />
+                  ) : (
+                    <span className="text-3xl font-bold">
+                      {profileUser.username[0].toUpperCase()}
+                    </span>
+                  )}
+                </div>
               </div>
+
+              {isUploadingAvatar && (
+                <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center">
+                  <span className="loading loading-spinner loading-md text-primary"></span>
+                </div>
+              )}
+
+              {isOwnProfile && (
+                <div className="absolute bottom-0 right-0">
+                  <div className="dropdown">
+                    <button
+                      tabIndex={0}
+                      disabled={isUploadingAvatar}
+                      className="btn btn-circle btn-sm btn-neutral"
+                      title="Change photo"
+                    >
+                      <Pencil size={14} />
+                    </button>
+                    <ul
+                      tabIndex={0}
+                      className="dropdown-content menu bg-base-300 border border-base-300 rounded-box z-10 w-44 p-1 shadow"
+                    >
+                      <li>
+                        <button
+                          onClick={() => {
+                            document.activeElement?.blur();
+                            fileInputRef.current?.click();
+                          }}
+                        >
+                          <ImagePlus size={14} /> Upload photo
+                        </button>
+                      </li>
+                      {hasCustomAvatar && (
+                        <li>
+                          <button
+                            onClick={handleRemoveAvatar}
+                            className="text-error"
+                          >
+                            <Trash2 size={14} /> Remove photo
+                          </button>
+                        </li>
+                      )}
+                    </ul>
+                  </div>
+                </div>
+              )}
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleAvatarSelect}
+                className="hidden"
+              />
             </div>
 
-            {isOwnProfile && (
-              <button
-                onClick={startEditAvatar}
-                className="btn btn-circle btn-sm btn-neutral absolute bottom-0 right-0"
-                title="Edit avatar"
-              >
-                <Pencil size={14} />
-              </button>
+            {avatarError && (
+              <p className="text-error text-xs mt-3 max-w-28">{avatarError}</p>
             )}
           </div>
 
@@ -177,7 +287,7 @@ export default function Profile() {
                   className="input input-bordered input-sm bg-base-200 flex-1"
                 />
                 <button
-                  onClick={() => saveField("bio", bioDraft)}
+                  onClick={saveBio}
                   disabled={isMutating}
                   className="btn btn-circle btn-sm btn-success"
                 >
@@ -210,41 +320,6 @@ export default function Profile() {
             )}
           </div>
         </div>
-
-        {/* Save banner while editing avatar */}
-        {editingAvatar && (
-          <div className="mt-6 max-w-lg flex flex-col gap-2 bg-base-200 border border-base-300 rounded-box p-4">
-            <label className="text-sm text-secondary">Avatar URL</label>
-            <input
-              autoFocus
-              value={avatarDraft}
-              onChange={(e) => setAvatarDraft(e.target.value)}
-              disabled={isMutating}
-              placeholder="https://..."
-              className="input input-bordered input-sm bg-base-100"
-            />
-            <div className="flex gap-2 mt-1">
-              <button
-                onClick={() => saveField("avatarUrl", avatarDraft)}
-                disabled={isMutating}
-                className="btn btn-primary btn-sm"
-              >
-                {isMutating ? (
-                  <span className="loading loading-spinner loading-xs"></span>
-                ) : (
-                  "Save"
-                )}
-              </button>
-              <button
-                onClick={() => setEditingAvatar(false)}
-                disabled={isMutating}
-                className="btn btn-ghost btn-sm"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Posts by this user */}
